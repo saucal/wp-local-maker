@@ -16,5 +16,5 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 
 require_once __DIR__ . '/includes/class-wp-lmaker-cli-command-base.php';
 require_once __DIR__ . '/includes/class-backup-command.php';
-
-
+require_once __DIR__ . '/includes/vanish/class-wp-lmaker-vanish-command.php';
+WP_CLI::add_command( 'vanish', 'WP_LMaker_Vanish_Command', array( 'when' => 'after_wp_config_load' ) );

@@ -227,7 +227,7 @@ class WP_LMaker_Core {
 				ORDER BY size DESC"
 			);
 			foreach ( $results as $row ) {
-				WP_CLI::line( sprintf( '  Included %s %s posts, which is %s of data', $row->num, $row->post_type, size_format( $row->size ) ) );
+				Backup_Command::log( sprintf( '  Included %s %s posts, which is %s of data', $row->num, $row->post_type, size_format( $row->size ) ) );
 			}
 		}
 
@@ -261,7 +261,7 @@ class WP_LMaker_Core {
 						ORDER BY size DESC"
 						);
 						foreach ( $results as $row ) {
-							WP_CLI::line( sprintf( '  Included %s meta rows related to %s posts, which is %s of data', $row->num, $row->post_type, size_format( $row->size ) ) );
+							Backup_Command::log( sprintf( '  Included %s meta rows related to %s posts, which is %s of data', $row->num, $row->post_type, size_format( $row->size ) ) );
 						}
 					}
 				},
@@ -404,7 +404,7 @@ class WP_LMaker_Core {
 				LIMIT 10"
 			);
 			foreach ( $results as $row ) {
-				WP_CLI::line( sprintf( '  Included %s options prefixed %s, which is %s of data', $row->num, "'{$row->option_prefix}%'", size_format( $row->size ) ) );
+				Backup_Command::log( sprintf( '  Included %s options prefixed %s, which is %s of data', $row->num, "'{$row->option_prefix}%'", size_format( $row->size ) ) );
 			}
 		}
 

@@ -1,0 +1,165 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/saucal/wp-local-maker/vanish-manifest.schema.json",
+	"title": "wp vanish site manifest",
+	"type": "object",
+	"additionalProperties": false,
+	"required": [
+		"version",
+		"project",
+		"host",
+		"tables"
+	],
+	"properties": {
+		"version": {
+			"const": 1
+		},
+		"project": {
+			"$ref": "#/$defs/text"
+		},
+		"host": {
+			"enum": [
+				"pressable",
+				"saucal",
+				"vip"
+			]
+		},
+		"scan": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": [
+				"at",
+				"engine",
+				"tables"
+			],
+			"properties": {
+				"at": {
+					"$ref": "#/$defs/text"
+				},
+				"engine": {
+					"$ref": "#/$defs/text"
+				},
+				"tables": {
+					"type": "integer",
+					"minimum": 0
+				}
+			}
+		},
+		"tables": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/entry"
+			}
+		},
+		"drop_post_types": {
+			"$ref": "#/$defs/texts"
+		},
+		"drop_options": {
+			"$ref": "#/$defs/texts"
+		},
+		"drop_meta_keys": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"postmeta": {
+					"$ref": "#/$defs/texts"
+				},
+				"usermeta": {
+					"$ref": "#/$defs/texts"
+				},
+				"termmeta": {
+					"$ref": "#/$defs/texts"
+				},
+				"sitemeta": {
+					"$ref": "#/$defs/texts"
+				}
+			}
+		},
+		"allow_emails": {
+			"$ref": "#/$defs/texts"
+		},
+		"allow_email_domains": {
+			"$ref": "#/$defs/texts"
+		},
+		"allow_ip_keys": {
+			"type": "array",
+			"items": {
+				"type": "string",
+				"pattern": "^\\w+(?:\\.\\w+|:[\\s\\S]*\\S)$"
+			}
+		},
+		"notes": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/text"
+			}
+		}
+	},
+	"$defs": {
+		"text": {
+			"type": "string",
+			"pattern": "\\S"
+		},
+		"texts": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/text"
+			}
+		},
+		"entry": {
+			"oneOf": [
+				{
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"mode"
+					],
+					"properties": {
+						"mode": {
+							"enum": [
+								"full",
+								"none"
+							]
+						}
+					}
+				},
+				{
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"mode",
+						"column"
+					],
+					"properties": {
+						"mode": {
+							"enum": [
+								"users",
+								"posts"
+							]
+						},
+						"column": {
+							"type": "string",
+							"pattern": "^\\w+$"
+						}
+					}
+				},
+				{
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"mode",
+						"where"
+					],
+					"properties": {
+						"mode": {
+							"const": "where"
+						},
+						"where": {
+							"$ref": "#/$defs/text"
+						}
+					}
+				}
+			]
+		}
+	}
+}
