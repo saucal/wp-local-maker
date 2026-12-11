@@ -31,7 +31,7 @@ class WP_LMaker_Vanish_Wpdb_Connection extends WP_LMaker_Vanish_Connection {
 		try {
 			$conn->exec( 'SET SESSION TRANSACTION READ ONLY' );
 		} catch ( RuntimeException $e ) {
-			fwrite( STDERR, 'Warning: READ ONLY session refused: ' . $e->getMessage() . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+			fwrite( STDERR, 'Warning: READ ONLY session refused: ' . $e->getMessage() . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
 		}
 		return $conn;
 	}
@@ -56,7 +56,7 @@ class WP_LMaker_Vanish_Wpdb_Connection extends WP_LMaker_Vanish_Connection {
 	 */
 	public function exec( $sql ) {
 		global $wpdb;
-		$result = $wpdb->query( $sql );
+		$result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		if ( false === $result ) {
 			throw self::failure( $wpdb->last_error, $sql );
 		}
@@ -74,7 +74,7 @@ class WP_LMaker_Vanish_Wpdb_Connection extends WP_LMaker_Vanish_Connection {
 	 */
 	public function rows( $sql ) {
 		global $wpdb;
-		$rows = $wpdb->get_results( $sql, ARRAY_A );
+		$rows = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		if ( '' !== (string) $wpdb->last_error ) {
 			throw self::failure( $wpdb->last_error, $sql );
 		}
