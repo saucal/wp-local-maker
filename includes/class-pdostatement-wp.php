@@ -20,6 +20,31 @@ class PDOStatement_WP implements Iterator {
 		$this->query_clean = preg_replace_callback( $re, array( $this, 'clean_query' ), $this->query, 1 );
 		
 		$this->is_data_dump_select = $this->is_select && false === strpos( $this->query_clean, 'TABLE_NAME AS tbl_name' );
+		if ( $this->is_data_dump_select ) {
+			$this->query_clean = self::add_order( $this->query_clean );
+		}
+	}
+
+	/**
+	 * Order a table data select by its primary key, or by every column without one.
+	 *
+	 * @param string $sql SQL without its LIMIT.
+	 *
+	 * @return string
+	 */
+	private static function add_order( $sql ) {
+		global $wpdb;
+		if ( false !== stripos( $sql, ' ORDER BY ' ) || ! preg_match( '/ FROM `([^`]+)`(?: WHERE |$)/', $sql, $m ) ) {
+			return $sql;
+		}
+		$cols = array_column( (array) $wpdb->get_results( "SHOW KEYS FROM `{$m[1]}` WHERE Key_name = 'PRIMARY'", ARRAY_A ), 'Column_name' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( ! $cols ) {
+			$cols = array_column( (array) $wpdb->get_results( "SHOW COLUMNS FROM `{$m[1]}`", ARRAY_A ), 'Field' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
+		if ( ! $cols ) {
+			return $sql;
+		}
+		return $sql . ' ORDER BY `' . implode( '`,`', str_replace( '`', '``', $cols ) ) . '`';
 	}
 
 	public function clean_query( $matches ) {
