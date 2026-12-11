@@ -239,6 +239,80 @@ class hyperdb extends WPLM_Test_Wpdb {
 	}
 }
 
+/**
+ * Stub `$wpdb` whose row order across LIMIT pages is stable only with ORDER BY.
+ */
+// phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound
+class WPLM_Test_Paged_Wpdb {
+
+	/**
+	 * Saved queries, emptied by the PDO shim.
+	 *
+	 * @var array
+	 */
+	public $queries = array();
+
+	/**
+	 * Data selects run.
+	 *
+	 * @var array
+	 */
+	public $data = array();
+
+	/**
+	 * Primary key columns.
+	 *
+	 * @var array
+	 */
+	private $pk;
+
+	/**
+	 * Seed the primary key.
+	 *
+	 * @param array $pk Primary key columns.
+	 */
+	public function __construct( array $pk ) {
+		$this->pk = $pk;
+	}
+
+	/**
+	 * Serve 2,500 rows; pages after the first come in reverse order without ORDER BY.
+	 *
+	 * @param string $sql  SQL.
+	 * @param string $mode Output mode.
+	 *
+	 * @return array
+	 */
+	public function get_results( $sql, $mode ) {
+		if ( 0 === strpos( $sql, 'SHOW KEYS' ) ) {
+			return array_map(
+				function ( $col ) {
+					return array( 'Column_name' => $col );
+				},
+				$this->pk
+			);
+		}
+		if ( 0 === strpos( $sql, 'SHOW COLUMNS' ) ) {
+			return array( array( 'Field' => 'id' ), array( 'Field' => 'note' ) );
+		}
+		$this->data[] = $sql;
+		preg_match( '/ LIMIT (\d+),(\d+)$/', $sql, $l );
+		$ids = range( 1, 2500 );
+		if ( false === strpos( $sql, ' ORDER BY ' ) && 0 < (int) $l[1] ) {
+			$ids = array_reverse( $ids );
+		}
+		return array_map(
+			function ( $id ) {
+				return array(
+					'id'   => $id,
+					'note' => 'row',
+				);
+			},
+			array_slice( $ids, (int) $l[1], (int) $l[2] )
+		);
+	}
+}
+
 if ( isset( $argv[1] ) && 'vip' === $argv[1] ) {
 	exit( wplm_vip_export( $argv[2] ) );
 }
@@ -2442,6 +2516,21 @@ function wplm_vip_export( $base ) {
 		'VIP refuses --dbname'
 	);
 	wplm_check( array( array( 'WP_LMaker_Vanish_Wpdb_Connection', 'use_master' ) ) === $wpdb->callbacks && array( 'use_master' => true ) === call_user_func( $wpdb->callbacks[0] ), 'HyperDB reads from the primary' );
+	require_once __DIR__ . '/../includes/class-pdo-wp.php';
+	$stub = $wpdb;
+	$wpdb = new WPLM_Test_Paged_Wpdb( array( 'id' ) );
+	$seen = array();
+	foreach ( ( new PDO_WP() )->query( 'SELECT `id`,`note` FROM `wp_big` WHERE id > 0' ) as $row ) {
+		$seen[] = $row['id'];
+	}
+	wplm_check( range( 1, 2500 ) === $seen, 'the PDO shim pages a select in primary key order: ' . count( $seen ) . ' rows, ' . count( array_unique( $seen ) ) . ' distinct' );
+	wplm_check( ' WHERE id > 0 ORDER BY `id` LIMIT 0,1000' === substr( $wpdb->data[0], -40 ), 'the PDO shim adds ORDER BY before LIMIT: ' . $wpdb->data[0] );
+	$wpdb = new WPLM_Test_Paged_Wpdb( array() );
+	foreach ( ( new PDO_WP() )->query( 'SELECT `id`,`note` FROM `wp_big`' ) as $row ) {
+		break;
+	}
+	wplm_check( 'SELECT `id`,`note` FROM `wp_big` ORDER BY `id`,`note` LIMIT 0,1000' === $wpdb->data[0], 'the PDO shim orders a keyless table by every column: ' . $wpdb->data[0] );
+	$wpdb = $stub;
 	$wpdb->fail = 'SET SESSION TRANSACTION READ ONLY';
 	require __DIR__ . '/../includes/class-wp-lmaker-cli-command-base.php';
 	require __DIR__ . '/../includes/vanish/class-wp-lmaker-vanish-command.php';
