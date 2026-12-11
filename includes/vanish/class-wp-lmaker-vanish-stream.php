@@ -161,7 +161,9 @@ class WP_LMaker_Vanish_Stream {
 		$err = stream_get_contents( $pipes[2] );
 		fclose( $pipes[2] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		$rc = proc_close( $proc );
-		fseek( STDOUT, 0, SEEK_END ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fseek
+		if ( stream_get_meta_data( STDOUT )['seekable'] ) {
+			fseek( STDOUT, 0, SEEK_END ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fseek
+		}
 		if ( 0 !== $rc ) {
 			$line = trim( strtok( $err, "\n" ) );
 			$cut  = strpos( $line, ' WHERE ' );
