@@ -59,7 +59,7 @@ The manifest is a JSON file, described by [`vanish-manifest.schema.json`](vanish
 }
 ```
 
-- `version`, `project`, `host` (`pressable`, `saucal` or `vip`) and `tables` are required. `scan` and `notes` are optional.
+- `version`, `project`, `host` (`kinsta`, `pressable`, `saucal` or `vip`) and `tables` are required. `scan` and `notes` are optional.
 - A `tables` key is the table name without the table prefix and blog number: `example_log` covers `wp_example_log` and `wp_2_example_log`.
 - Modes: `full` (every row), `none` (structure only), `users` (rows whose `column` holds an exported user ID), `posts` (rows whose `column` holds an exported post ID of the same blog), `where` (rows that match the SQL predicate).
 - `drop_post_types` adds blocked post types. `drop_options` and `drop_meta_keys` take SQL `LIKE` patterns of option names and meta keys to leave out; `drop_meta_keys` has one list per meta table: `postmeta`, `usermeta`, `termmeta` and `sitemeta` (network meta).

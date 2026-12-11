@@ -546,6 +546,18 @@ wplm_check(
 	'manifest rejects a non-object'
 );
 
+$schema_hosts = json_decode( file_get_contents( __DIR__ . '/../vanish-manifest.schema.json' ), true )['properties']['host']['enum'];
+foreach ( array( 'kinsta', 'pressable', 'saucal', 'vip' ) as $host ) {
+	$copy         = $manifest;
+	$copy['host'] = $host;
+	$error        = wplm_error(
+		function () use ( $copy ) {
+			WP_LMaker_Vanish_Manifest::parse( json_encode( $copy ) );
+		}
+	);
+	wplm_check( '' === $error && in_array( $host, $schema_hosts, true ), "manifest and schema accept host {$host}: {$error}" );
+}
+
 foreach ( array( 'options.option_value', 'postmeta.meta_value', 'usermeta.meta_value', 'sitemeta.meta_key', 'termmeta.meta_value', 'Posts.post_content', 'comments:x' ) as $name ) {
 	$copy                     = $manifest;
 	$copy['allow_ip_keys'][3] = $name;

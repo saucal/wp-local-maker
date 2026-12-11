@@ -19,6 +19,7 @@
 		},
 		"host": {
 			"enum": [
+				"kinsta",
 				"pressable",
 				"saucal",
 				"vip"
