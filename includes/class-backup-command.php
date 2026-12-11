@@ -29,6 +29,8 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 
 	protected static $exported_files = array();
 
+	protected static $stdout_reserved = false;
+
 	protected static $hash = '';
 
 	protected static $mysqldump = null;
@@ -54,8 +56,9 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 	 * ## OPTIONS
 	 *
 	 * [<file>]
-	 * : The name of the SQL file to export. If '-', then outputs to STDOUT. If
-	 * omitted, it will be '{dbname}-{Y-m-d}-{random-hash}.sql'.
+	 * : The name of the SQL file to export. If '-', then outputs to STDOUT
+	 * (implies --db-only --zip=0). An absolute path is written as given, plus the
+	 * extension. If omitted, it will be 'WPLM-{dbname}-{Y-m-d-H-i-s}-{random-hash}.sql'.
 	 *
 	 * [--new-domain=<domain>]
 	 * : Domain to replace on the backup. For easy of setup in a local environment.
@@ -96,15 +99,27 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 
 		self::$current_assoc_args = $assoc_args;
 
+		if ( null !== self::get_flag_value( 'profile' ) ) {
+			WP_CLI::error( 'Profiles were removed: use `wp vanish export -` for a PII-free read-only export.' );
+		}
+
+		$to_stdout = ! empty( $args[0] ) && '-' === $args[0];
+		$absolute  = ! empty( $args[0] ) && path_is_absolute( $args[0] );
+		if ( $to_stdout ) {
+			self::$stdout_reserved = true;
+			self::set_flag_value( 'db-only', true );
+			self::set_flag_value( 'zip', false );
+		}
+
 		self::$hash = wp_generate_password( 7, false );
 
 		global $wpdb;
 		if ( is_a( $wpdb, 'hyperdb' ) ) {
 			if ( is_callable( array( $wpdb, 'send_reads_to_masters' ) ) ) {
-				WP_CLI::line( 'HyperDB detected. Forcing to read from masters.' );
+				self::log( 'HyperDB detected. Forcing to read from masters.' );
 				$wpdb->send_reads_to_masters();
 			} else {
-				WP_CLI::line( 'HyperDB detected. Forcing to read from masters (legacy support).' );
+				self::log( 'HyperDB detected. Forcing to read from masters (legacy support).' );
 				$wpdb->add_callback( array( $this, '__hyperdb_force_master' ) );
 			}
 		}
@@ -123,7 +138,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$target_url_base = untrailingslashit( site_url( '' ) );
 		$method          = 'fs';
 		if ( defined( 'VIP_GO_ENV' ) ) {
-			WP_CLI::line( 'VIP GO Environment detected. Forcing --db-only and --compat-mode.' );
+			self::log( 'VIP GO Environment detected. Forcing --db-only and --compat-mode.' );
 			self::set_flag_value( 'db-only', true );
 			self::set_flag_value( 'compat-mode', true );
 			$target_folder   = self::get_uploads_folder_path( 'wplm' );
@@ -146,15 +161,15 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$db_file = self::join_files( $files );
 
 		if ( self::verbosity_is( 2 ) ) {
-			WP_CLI::line( sprintf( 'SQL dump is %s (uncompressed).', size_format( filesize( $db_file ) ) ) );
+			self::log( sprintf( 'SQL dump is %s (uncompressed).', size_format( filesize( $db_file ) ) ) );
 		}
 
 		if ( self::verbosity_is( 3 ) ) {
 			arsort( self::$exported_files, SORT_NUMERIC );
 			$top = array_slice( self::$exported_files, 0, 20, true );
-			WP_CLI::line( 'Largest tables exported' );
+			self::log( 'Largest tables exported' );
 			foreach ( $top as $table => $size ) {
-				WP_CLI::line( sprintf( '  %s export is %s.', $table, size_format( $size ) ) );
+				self::log( sprintf( '  %s export is %s.', $table, size_format( $size ) ) );
 			}
 		}
 
@@ -166,6 +181,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 			if ( $db_only ) {
 				$result_file .= '.sql';
 			} else {
+				self::cleanup();
 				WP_CLI::error( 'You need to zip a folder to be able to download the backup.' );
 				return 1;
 			}
@@ -185,9 +201,29 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 
 		$size = size_format( filesize( $result_file_tmp ) );
 
+		if ( $to_stdout ) {
+			$source = fopen( $result_file_tmp, 'r' );
+			$out    = fopen( 'php://stdout', 'w' );
+			$copied = ( $source && $out ) ? stream_copy_to_stream( $source, $out ) : false;
+			if ( $source ) {
+				fclose( $source );
+			}
+			if ( $out ) {
+				fclose( $out );
+			}
+			$expected = filesize( $result_file_tmp );
+			self::maybe_unlink( $result_file_tmp );
+			if ( false === $copied || $copied !== $expected ) {
+				WP_CLI::error( 'Could not write the export to STDOUT.' );
+			}
+			self::log( sprintf( 'Exported to STDOUT. Export size: %s. Time taken: %ss.', $size, number_format( microtime( true ) - self::$start_time, 1 ) ) );
+			self::$stdout_reserved = false;
+			return;
+		}
+
 		switch ( $method ) {
 			case 'fs':
-				$target_file = $target_folder . '/' . $result_file;
+				$target_file = $absolute ? $result_file : $target_folder . '/' . $result_file;
 				$created     = wp_mkdir_p( dirname( $target_file ) );
 				if ( ! $created ) {
 					WP_CLI::error( 'Target directory could not be created. Attempted to create: ' . dirname( $target_file ) );
@@ -198,13 +234,29 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 					WP_CLI::error( 'Target file could not be moved out of the temporary location. Attempted to move it to: ' . $target_file );
 					return 1;
 				}
-				$result_file_url = $target_url_base . '/' . $result_file;
-				WP_CLI::line( sprintf( "Exported to '%s'. Export size: %s. Time taken: %ss.", $result_file, $size, number_format( microtime( true ) - self::$start_time, 1 ) ) );
-				WP_CLI::line( sprintf( 'You can download here: %s', $result_file_url ) );
-				$backups_prev   = get_option( 'wplm_backups_history', array() );
-				$backups_prev[] = $target_file;
-				update_option( 'wplm_backups_history', $backups_prev, false );
+				self::log( sprintf( "Exported to '%s'. Export size: %s. Time taken: %ss.", $result_file, $size, number_format( microtime( true ) - self::$start_time, 1 ) ) );
+				if ( ! $absolute ) {
+					self::log( sprintf( 'You can download here: %s', $target_url_base . '/' . $result_file ) );
+					$backups_prev   = get_option( 'wplm_backups_history', array() );
+					$backups_prev[] = $target_file;
+					update_option( 'wplm_backups_history', $backups_prev, false );
+				}
 				break;
+		}
+	}
+
+	/**
+	 * Print a message to STDERR or STDOUT.
+	 *
+	 * @param string $message Message to print.
+	 *
+	 * @return void
+	 */
+	public static function log( $message ) {
+		if ( self::$stdout_reserved ) {
+			fwrite( STDERR, $message . "\n" );
+		} else {
+			WP_CLI::line( $message );
 		}
 	}
 
@@ -214,7 +266,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 	public function clean() {
 		$backups_prev = get_option( 'wplm_backups_history', array() );
 		foreach ( $backups_prev as $backup ) {
-			WP_CLI::line( sprintf( 'Cleaning up file %s.', $backup ) );
+			self::log( sprintf( 'Cleaning up file %s.', $backup ) );
 			self::maybe_unlink( $backup );
 		}
 		update_option( 'wplm_backups_history', array(), false );
@@ -323,7 +375,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 
 	public static function dump_structure() {
 		if ( self::verbosity_is( 2 ) ) {
-			WP_CLI::line( 'Exporting database structure (all tables).' );
+			self::log( 'Exporting database structure (all tables).' );
 		}
 
 		$first_pass = self::get_temp_filename();
@@ -339,7 +391,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$first_pass = self::adjust_structure( $first_pass );
 
 		if ( self::verbosity_is( 1 ) ) {
-			WP_CLI::line( sprintf( 'Exported database structure (all tables). Export size: %s', size_format( filesize( $first_pass ) ) ) );
+			self::log( sprintf( 'Exported database structure (all tables). Export size: %s', size_format( filesize( $first_pass ) ) ) );
 		}
 
 		return $first_pass;
@@ -538,16 +590,16 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 			$ret = WP_CLI::runcommand( $search_command, $options );
 
 			if ( $ret->stderr ) {
-				echo esc_html( 'ERROR:' . $ret->stderr . "\n" );
+				self::log( 'ERROR:' . $ret->stderr );
 			}
 			if ( $ret->stdout ) {
-				echo esc_html( $ret->stdout . "\n" );
+				self::log( $ret->stdout );
 			}
 		}
 
 		if ( self::verbosity_is( 4 ) ) {
 			$count = $wpdb->get_var( "SELECT COUNT(*) FROM $table" );
-			WP_CLI::line( sprintf( 'Dumping %d rows from %s.', $count, $replace_name ) );
+			self::log( sprintf( 'Dumping %d rows from %s.', $count, $replace_name ) );
 		}
 
 		$file = self::dump_data_from_table( $table, $table_file );
@@ -559,7 +611,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$original_table_name = $replace_name ? $replace_name : $table;
 		$export_size         = filesize( $file );
 		if ( self::verbosity_is( 1 ) ) {
-			WP_CLI::line( sprintf( 'Dumped %d rows from %s. Export size: %s', $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ), $original_table_name, size_format( $export_size ) ) );
+			self::log( sprintf( 'Dumped %d rows from %s. Export size: %s', $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ), $original_table_name, size_format( $export_size ) ) );
 		}
 
 		self::$exported_files[ $original_table_name ] = $export_size;
@@ -669,7 +721,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 				$temp    = self::get_table_temp_name( $current );
 
 				if ( self::verbosity_is( 4 ) ) {
-					WP_CLI::line( sprintf( 'Copying all rows from %s.', $current ) );
+					self::log( sprintf( 'Copying all rows from %s.', $current ) );
 				}
 
 				$wpdb->query( "CREATE TABLE IF NOT EXISTS {$temp} LIKE {$current}" );
@@ -728,7 +780,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 				$callback = $tbl_info['callback'];
 				if ( is_callable( $callback ) ) {
 					if ( self::verbosity_is( 4 ) ) {
-						WP_CLI::line( sprintf( 'Filtering rows from %s.', $tbl_info['currname'] ) );
+						self::log( sprintf( 'Filtering rows from %s.', $tbl_info['currname'] ) );
 					}
 					$files[] = call_user_func( $callback, $tbl_info['currname'], $tbl_info['tempname'] );
 					unset( $process_queue[ $blog_id ][ $i ] );
@@ -805,15 +857,15 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$tables = $wpdb->get_col( "SHOW TABLES LIKE '_WPLM%'" );
 		if ( ! empty( $tables ) ) {
 			if ( self::verbosity_is( 5 ) ) {
-				WP_CLI::line( 'Removing temporary tables:' );
+				self::log( 'Removing temporary tables:' );
 				foreach ( $tables as $table ) {
-					WP_CLI::line( "  {$table}" );
+					self::log( "  {$table}" );
 				}
 			}
 			$tables = implode( ', ', $tables );
 			$wpdb->query( "DROP TABLE IF EXISTS {$tables}" );
 			if ( self::verbosity_is( 4 ) ) {
-				WP_CLI::line( 'Removed all temporary tables.' );
+				self::log( 'Removed all temporary tables.' );
 			}
 		}
 		self::$new_domain     = self::$old_domain = false; // phpcs:ignore Squiz.PHP.DisallowMultipleAssignments
