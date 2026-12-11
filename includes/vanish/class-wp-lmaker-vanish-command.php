@@ -302,6 +302,6 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	 * @param string $message Message.
 	 */
 	public static function log( $message ) {
-		fwrite( STDERR, $message . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fwrite( STDERR, $message . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
 	}
 }

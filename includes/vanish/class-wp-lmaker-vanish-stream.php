@@ -55,7 +55,7 @@ class WP_LMaker_Vanish_Stream {
 	 * @throws RuntimeException When a dump fails.
 	 */
 	public function emit( array $entries ) {
-		fwrite( $this->out, "SET FOREIGN_KEY_CHECKS=0;\nSET UNIQUE_CHECKS=0;\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fwrite( $this->out, "SET FOREIGN_KEY_CHECKS=0;\nSET UNIQUE_CHECKS=0;\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
 		if ( $this->compat_mode ) {
 			$this->emit_php( $entries );
 		} else {
@@ -65,7 +65,7 @@ class WP_LMaker_Vanish_Stream {
 				}
 			}
 		}
-		fwrite( $this->out, "SET FOREIGN_KEY_CHECKS=1;\nSET UNIQUE_CHECKS=1;\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+		fwrite( $this->out, "SET FOREIGN_KEY_CHECKS=1;\nSET UNIQUE_CHECKS=1;\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
 	}
 
 	/**
@@ -145,7 +145,7 @@ class WP_LMaker_Vanish_Stream {
 				'PATH'      => getenv( 'PATH' ) ? getenv( 'PATH' ) : '/usr/local/bin:/usr/bin:/bin',
 			)
 		);
-		$proc = proc_open(
+		$proc = proc_open( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open
 			$cmd,
 			array(
 				1 => STDOUT,
@@ -241,10 +241,10 @@ class WP_LMaker_Vanish_Stream {
 			$dump->start( 'php://stdout' );
 			return;
 		}
-		$tmp = tempnam( get_temp_dir(), 'wplm' );
+		$tmp = tempnam( get_temp_dir(), 'wplm' ); // phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_tempnam
 		try {
 			$dump->start( $tmp );
-			$in     = fopen( $tmp, 'rb' );
+			$in     = fopen( $tmp, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 			$copied = stream_copy_to_stream( $in, $this->out );
 			fclose( $in ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 			if ( false === $copied ) {
