@@ -97,7 +97,7 @@ Pressable and other SSH hosts: copy the plugin to a folder on the host and run i
 
 When WordPress is loaded on these hosts, `wp vanish` exits with an error.
 
-VIP (`VIP_GO_ENV` is defined): the plugin is in the site repository and WordPress is loaded. `wp vanish` reads through `$wpdb` (from the primary on HyperDB) and asks for a READ ONLY session (a warning on STDERR when the database refuses it). The export dumps with the bundled mysqldump-php, writes `uploads/wplm/vanish-<32 hex characters>.sql`, and prints the file URL as its only STDOUT line. It runs no shell command. Pass the manifest as base64:
+VIP (`VIP_GO_ENV` is defined): the plugin is in the site repository and WordPress is loaded. `wp vanish` reads through `$wpdb` (from the primary on HyperDB) and asks for a READ ONLY session (a warning on STDERR when the database refuses it). The export dumps with the bundled mysqldump-php, writes `uploads/wplm/vanish-<32 hex characters>.zip` (one entry, `vanish.sql`), and prints the file URL as its only STDOUT line. It runs no shell command. Pass the manifest as base64:
 
     vip @<app>.<env> --yes -- wp vanish export --manifest-json=<base64>
 

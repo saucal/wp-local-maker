@@ -150,7 +150,7 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	}
 
 	/**
-	 * Dump a plan to a random file under uploads/wplm.
+	 * Dump a plan to a random zip file under uploads/wplm.
 	 *
 	 * @param WP_LMaker_Vanish_Schema $schema  Schema.
 	 * @param array                   $entries Plan.
@@ -161,26 +161,74 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	 */
 	private static function upload( $schema, array $entries ) {
 		$dir  = wp_get_upload_dir();
-		$name = 'wplm/vanish-' . bin2hex( random_bytes( 16 ) ) . '.sql'; // phpcs:ignore PHPCompatibility.FunctionUse.NewFunctions.random_bytesFound
+		$name = 'wplm/vanish-' . bin2hex( random_bytes( 16 ) ) . '.zip'; // phpcs:ignore PHPCompatibility.FunctionUse.NewFunctions.random_bytesFound
 		$path = $dir['basedir'] . '/' . $name;
 		if ( ! wp_mkdir_p( dirname( $path ) ) ) {
 			throw new RuntimeException( 'Cannot create ' . dirname( $path ) . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
-		$out = fopen( $path, 'w' );
+		$tmp = get_temp_dir() . 'vanish-' . bin2hex( random_bytes( 16 ) ); // phpcs:ignore PHPCompatibility.FunctionUse.NewFunctions.random_bytesFound
+		$sql = $tmp . '.sql';
+		$zip = $tmp . '.zip';
+		try {
+			self::dump_to_file( $schema, $entries, $sql );
+			$archive = new ZipArchive();
+			if ( true !== $archive->open( $zip, ZipArchive::CREATE | ZipArchive::OVERWRITE ) || ! $archive->addFile( $sql, 'vanish.sql' ) || ! $archive->close() ) {
+				throw new RuntimeException( 'Cannot zip ' . $sql . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			}
+			if ( ! self::copy_file( $zip, $path ) ) {
+				wp_delete_file( $path );
+				throw new RuntimeException( 'Cannot write ' . $path . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			}
+		} finally {
+			wp_delete_file( $sql );
+			wp_delete_file( $zip );
+		}
+		return $dir['baseurl'] . '/' . $name;
+	}
+
+	/**
+	 * Dump a plan to a local file.
+	 *
+	 * @param WP_LMaker_Vanish_Schema $schema  Schema.
+	 * @param array                   $entries Plan.
+	 * @param string                  $file    Target path.
+	 *
+	 * @throws RuntimeException When the file cannot be written.
+	 */
+	private static function dump_to_file( $schema, array $entries, $file ) {
+		$out = fopen( $file, 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		if ( ! $out ) {
-			throw new RuntimeException( 'Cannot write ' . $path . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			throw new RuntimeException( 'Cannot write ' . $file . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 		try {
 			( new WP_LMaker_Vanish_Stream( $schema, true, $out ) )->emit( $entries );
-		} catch ( Exception $e ) {
-			fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-			wp_delete_file( $path );
-			throw $e;
+		} finally {
+			$closed = fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		}
-		if ( ! fclose( $out ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
-			throw new RuntimeException( 'Cannot write ' . $path . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		if ( ! $closed ) {
+			throw new RuntimeException( 'Cannot write ' . $file . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
-		return $dir['baseurl'] . '/' . $name;
+	}
+
+	/**
+	 * Copy a local file to a path that may be a stream wrapper.
+	 *
+	 * @param string $from Source path.
+	 * @param string $to   Target path.
+	 *
+	 * @return bool
+	 */
+	private static function copy_file( $from, $to ) {
+		$in  = fopen( $from, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$out = $in ? fopen( $to, 'w' ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$ok  = $out && false !== stream_copy_to_stream( $in, $out );
+		if ( $in ) {
+			fclose( $in ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		if ( $out ) {
+			$ok = fclose( $out ) && $ok; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+		return $ok;
 	}
 
 	/**
