@@ -7,6 +7,8 @@ export DOCKER_CONTEXT="${DOCKER_CONTEXT:-orbstack}"
 DB_C="docker-environment-db-1"
 CANARY="wplm-canary@canary-check.invalid"
 IN_MANIFEST="/tmp/wplm/manifest.json"
+GUARD="--exec=set_error_handler(function(\$n,\$s){return \$n===E_WARNING&&strpos(\$s,'Constant WPINC already defined')!==false;});defined('WPINC')||define('WPINC','wp-includes');"
+LOADED="--exec=WP_CLI::add_wp_hook('plugins_loaded',function(){require '/tmp/wplm/wp-local-maker.php';});"
 READS='^(SELECT |SHOW |SET SESSION TRANSACTION (READ ONLY|ISOLATION LEVEL REPEATABLE READ)$|START TRANSACTION (WITH CONSISTENT SNAPSHOT|/\*!40100 WITH CONSISTENT SNAPSHOT \*/)$|SAVEPOINT sp$|ROLLBACK TO SAVEPOINT sp$|RELEASE SAVEPOINT sp$|UNLOCK TABLES$|SET NAMES utf8mb4$|SET SQL_QUOTE_SHOW_CREATE=1$|SET SESSION character_set_results = |SET @@SQL_MODE=|SET TIME_ZONE=|SET @@MAX_STATEMENT_TIME=|SET WAIT_TIMEOUT=DEFAULT)'
 
 die() {
@@ -69,7 +71,7 @@ export_dump() {
 
 verify() {
 	local start=$SECONDS rc
-	wp_raw vanish verify --manifest="$IN_MANIFEST" --dbname="$SCR" >"$W/verify.out" 2>&1
+	wp_raw "$@" vanish verify --manifest="$IN_MANIFEST" --dbname="$SCR" >"$W/verify.out" 2>&1
 	rc=$?
 	echo "TIME VERIFY $SITE $((SECONDS - start))s rc=$rc"
 	return "$rc"
@@ -111,6 +113,10 @@ cmd_check() {
 	echo "TIME IMPORT $SITE $((SECONDS - start))s"
 	verify || die CHECK "verify failed: $(grep -v '^Verify' "$W/verify.out" | head -20 | paste -sd'|' -) $(grep -o 'Verify failed:.*' "$W/verify.out" | cut -c1-300)"
 	echo "PASS CHECK $SITE"
+	verify "$GUARD" || die CHECK "verify failed under the staging sync guard: $(grep -o 'Error:.*' "$W/verify.out" | cut -c1-300)"
+	docker-wp-cli "$SITE" --skip-plugins=wp-local-maker "$LOADED" vanish verify --manifest="$IN_MANIFEST" --dbname="$SCR" >"$W/loaded.out" 2>&1 && die CHECK "verify ran with WordPress loaded"
+	grep -q '^Error: WordPress is loaded' "$W/loaded.out" || die CHECK "no refusal with WordPress loaded: $(tail -c 300 "$W/loaded.out")"
+	echo "PASS CHECK $SITE verify runs under the staging sync guard and refuses a loaded WordPress"
 }
 
 cmd_canary() {

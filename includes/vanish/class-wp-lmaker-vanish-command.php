@@ -245,7 +245,7 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	 * Refuse a loaded WordPress outside VIP.
 	 */
 	private static function refuse_loaded_wordpress() {
-		if ( defined( 'WPINC' ) && ! defined( 'VIP_GO_ENV' ) ) {
+		if ( function_exists( 'did_action' ) && did_action( 'plugins_loaded' ) && ! defined( 'VIP_GO_ENV' ) ) {
 			WP_CLI::error( 'WordPress is loaded: run wp vanish with --skip-plugins=wp-local-maker --require=<path>/wp-local-maker.php.' );
 		}
 	}
