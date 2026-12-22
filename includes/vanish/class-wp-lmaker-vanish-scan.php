@@ -263,7 +263,7 @@ class WP_LMaker_Vanish_Scan {
 		if ( '' === $host ) {
 			$host = defined( 'VIP_GO_ENV' ) ? 'vip' : 'saucal';
 			if ( 'saucal' === $host ) {
-				$notes['host'] = 'Host not detected: set pressable or saucal.';
+				$notes['host'] = 'Host not detected: set kinsta, pressable or saucal.';
 			}
 		}
 		$project = $manifest->project;

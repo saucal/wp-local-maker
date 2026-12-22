@@ -202,8 +202,8 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 		$size = size_format( filesize( $result_file_tmp ) );
 
 		if ( $to_stdout ) {
-			$source = fopen( $result_file_tmp, 'r' );
-			$out    = fopen( 'php://stdout', 'w' );
+			$source = fopen( $result_file_tmp, 'r' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+			$out    = fopen( 'php://stdout', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 			$copied = ( $source && $out ) ? stream_copy_to_stream( $source, $out ) : false;
 			if ( $source ) {
 				fclose( $source );
@@ -254,7 +254,7 @@ class Backup_Command extends WP_LMaker_CLI_Command_Base {
 	 */
 	public static function log( $message ) {
 		if ( self::$stdout_reserved ) {
-			fwrite( STDERR, $message . "\n" );
+			fwrite( STDERR, $message . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
 		} else {
 			WP_CLI::line( $message );
 		}

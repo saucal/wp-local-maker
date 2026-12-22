@@ -6,7 +6,7 @@
  */
 class WP_LMaker_Vanish_Manifest {
 
-	const HOSTS = array( 'pressable', 'saucal', 'vip' );
+	const HOSTS = array( 'kinsta', 'pressable', 'saucal', 'vip' );
 
 	const MODES = array(
 		'full'  => array(),
