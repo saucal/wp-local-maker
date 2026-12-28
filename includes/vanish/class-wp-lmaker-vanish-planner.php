@@ -232,6 +232,26 @@ class WP_LMaker_Vanish_Planner {
 	}
 
 	/**
+	 * Let the kept postmeta keys through a condition.
+	 *
+	 * @param string $sql Condition, empty for every row.
+	 *
+	 * @return string
+	 */
+	private function keep_images( $sql ) {
+		return '' === $sql ? '' : "(({$sql})" . $this->or_kept() . ')';
+	}
+
+	/**
+	 * Get the OR condition of the kept postmeta keys.
+	 *
+	 * @return string
+	 */
+	public function or_kept() {
+		return ' OR `meta_key` IN (' . $this->conn->in_list( WP_LMaker_Vanish_Rules::kept_postmeta() ) . ')';
+	}
+
+	/**
 	 * Select the posts of one blog.
 	 *
 	 * @param int $blog Blog ID.
@@ -271,7 +291,7 @@ class WP_LMaker_Vanish_Planner {
 		$ids                  = array_values( array_diff( $ids, array_map( 'intval', $this->select_in( "SELECT ID FROM `{$posts}` WHERE ID IN ({IN}) AND " . $this->not_staff_author(), $ids ) ) ) );
 		$this->posts[ $blog ] = $ids;
 		$this->set( $posts, self::keys( 'ID', $ids ) );
-		$this->set( $postmeta, self::keys( 'post_id', $ids, $this->not_like( 'meta_key', $this->manifest->drop_meta_keys['postmeta'] ) ) );
+		$this->set( $postmeta, self::keys( 'post_id', $ids, $this->keep_images( $this->not_like( 'meta_key', $this->manifest->drop_meta_keys['postmeta'] ) ) ) );
 	}
 
 	/**

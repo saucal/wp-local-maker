@@ -159,6 +159,7 @@ class WP_LMaker_Vanish_Scan {
 					throw new RuntimeException( "drops.{$info['key']}: {$info['table']} has no filter for {$pattern}" ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 				}
 				$filter = str_replace( array_diff( $nots, array( $not ) ), '1=1', $filter );
+				$filter = str_replace( $planner->or_kept(), str_replace( ' OR ', ' AND NOT ', $planner->or_kept() ), $filter );
 				foreach ( self::wheres( $planner, array_merge( $entry, array( 'filter' => $filter ) ) ) as $where ) {
 					$out[ $info['key'] ][ $pattern ]['rows'] += (int) $planner->conn->value( "SELECT COUNT(*) FROM `{$info['table']}` WHERE {$where}" );
 					$found                                    = $values->scan( $info['table'], 0, $column, $where );

@@ -801,7 +801,7 @@ $unlisted = $planner->unlisted;
 sort( $unlisted );
 wplm_check( array( 'stagging_wp_postmeta', 'wp_cfcbackup_users', 'wp_unlisted' ) === $unlisted, 'default-deny lists only the unnamed tables: ' . implode( ', ', $unlisted ) );
 wplm_check( false !== strpos( $plan['wp_options']['filter'], "`option_name` NOT LIKE '%secret%'" ) && false !== strpos( $plan['wp_options']['filter'], 'transient' ), 'drop_options filter' );
-wplm_check( "`meta_key` NOT LIKE '_billing%'" === $plan['wp_postmeta']['filter'], 'drop_meta_keys postmeta filter' );
+wplm_check( "((`meta_key` NOT LIKE '_billing%') OR `meta_key` IN ('_wp_attached_file','_wp_attachment_metadata'))" === $plan['wp_postmeta']['filter'], 'drop_meta_keys postmeta filter keeps the image keys: ' . $plan['wp_postmeta']['filter'] );
 wplm_check( "meta_key <> 'session_tokens' AND `meta_key` NOT LIKE 'acme_%'" === $plan['wp_usermeta']['filter'], 'drop_meta_keys usermeta filter' );
 wplm_check( "`meta_key` NOT LIKE 'acme_%'" === $plan['wp_termmeta']['filter'], 'drop_meta_keys termmeta filter' );
 wplm_check( in_array( 'acme_type', $planner->blocked, true ), 'drop_post_types joins the blocked types' );
@@ -2293,6 +2293,16 @@ $planner = new WP_LMaker_Vanish_Planner( $schema, new WP_LMaker_Vanish_Rules(), 
 $planner->plan();
 $drops = json_encode( WP_LMaker_Vanish_Scan::report( $planner, new WP_LMaker_Vanish_Values( $schema, new WP_LMaker_Vanish_Manifest() ), '1.0.0' )['drops'] );
 wplm_check( '{"postmeta":{},"usermeta":{},"termmeta":{},"sitemeta":{},"options":{}}' === $drops, 'scan without a manifest lists no drops: ' . $drops );
+
+$image_db                                   = $drop_db;
+$image_db['wp_postmeta']['rows'][]          = array_combine( array( 'meta_id', 'post_id', 'meta_key', 'meta_value' ), array( 5, 1, '_wp_attached_file', 'image.canary@gmail.test.jpg' ) );
+$image_db['wp_postmeta']['rows'][]          = array_combine( array( 'meta_id', 'post_id', 'meta_key', 'meta_value' ), array( 6, 1, '_wp_attachment_metadata', 'a:1:{s:6:"credit";s:22:"image.canary@gmail.test";}' ) );
+$image_manifest                             = new WP_LMaker_Vanish_Manifest();
+$image_manifest->drop_meta_keys['postmeta'] = array( '_wp%', 'billing%' );
+$report                                     = wplm_scan( $image_db, $image_manifest, wplm_sqlite( $image_db, array( 1 ) ) );
+wplm_check( '{"_wp%":{"rows":0,"hits":0},"billing%":{"rows":1,"hits":1}}' === json_encode( $report['drops']['postmeta'] ), 'a drop pattern never removes the image keys: ' . json_encode( $report['drops']['postmeta'] ) );
+$report = wplm_scan( $image_db, new WP_LMaker_Vanish_Manifest(), wplm_sqlite( $image_db, array( 1 ) ) );
+wplm_check( array( 'billing_email' => 1 ) === array_diff_key( $report['meta_keys']['postmeta'], array( '_elementor_data' => 1 ) ), 'an email in an image key is not reported, others are: ' . json_encode( $report['meta_keys']['postmeta'] ) );
 
 $deep_db                        = $scan_db;
 $deep_db['wp_postmeta']['rows'] = array_merge(
