@@ -35,6 +35,9 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 		}
 		$violations = array();
 		try {
+			if ( $vip ) {
+				self::delete_upload();
+			}
 			self::load();
 			$manifest = self::manifest( $assoc_args );
 			$conn     = WP_LMaker_Vanish_Connection::open();
@@ -63,6 +66,21 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 		if ( $violations ) {
 			WP_CLI::error( 'Export blocked: ' . implode( '; ', $violations ) );
 		}
+	}
+
+	/**
+	 * Delete the file wp vanish export left in uploads/wplm on VIP.
+	 */
+	public function cleanup() {
+		if ( ! defined( 'VIP_GO_ENV' ) ) {
+			WP_CLI::error( 'wp vanish cleanup is for VIP: other hosts export to STDOUT.' );
+		}
+		try {
+			self::delete_upload();
+		} catch ( RuntimeException $e ) {
+			WP_CLI::error( $e->getMessage() );
+		}
+		self::log( 'No export file left.' );
 	}
 
 	/**
@@ -150,7 +168,33 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	}
 
 	/**
-	 * Dump a plan to a random zip file under uploads/wplm.
+	 * Get the path of the export file under uploads: one secret name per site, as VIP cannot list a folder.
+	 *
+	 * @return string
+	 */
+	private static function upload_name() {
+		return 'wplm/vanish-' . wp_hash( 'wplm-vanish-export' ) . '.zip';
+	}
+
+	/**
+	 * Delete the export file, if there is one.
+	 *
+	 * @throws RuntimeException When the file is still there.
+	 */
+	private static function delete_upload() {
+		$dir  = wp_get_upload_dir();
+		$path = $dir['basedir'] . '/' . self::upload_name();
+		if ( file_exists( $path ) ) {
+			wp_delete_file( $path );
+			clearstatcache();
+			if ( file_exists( $path ) ) {
+				throw new RuntimeException( 'Cannot delete the export file in uploads/wplm.' );
+			}
+		}
+	}
+
+	/**
+	 * Dump a plan to a zip file under uploads/wplm.
 	 *
 	 * @param WP_LMaker_Vanish_Schema $schema  Schema.
 	 * @param array                   $entries Plan.
@@ -161,7 +205,7 @@ class WP_LMaker_Vanish_Command extends WP_LMaker_CLI_Command_Base {
 	 */
 	private static function upload( $schema, array $entries ) {
 		$dir  = wp_get_upload_dir();
-		$name = 'wplm/vanish-' . bin2hex( random_bytes( 16 ) ) . '.zip'; // phpcs:ignore PHPCompatibility.FunctionUse.NewFunctions.random_bytesFound
+		$name = self::upload_name();
 		$path = $dir['basedir'] . '/' . $name;
 		if ( ! wp_mkdir_p( dirname( $path ) ) ) {
 			throw new RuntimeException( 'Cannot create ' . dirname( $path ) . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
