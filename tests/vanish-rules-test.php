@@ -316,6 +316,10 @@ class WPLM_Test_Paged_Wpdb {
 if ( isset( $argv[1] ) && 'vip' === $argv[1] ) {
 	exit( wplm_vip_export( $argv[2] ) );
 }
+if ( isset( $argv[1] ) && in_array( $argv[1], array( 'vip-cleanup', 'vip-blocked' ), true ) ) {
+	wplm_vip_leftover( $argv[1], $argv[2] );
+	exit( 0 );
+}
 
 /**
  * Record one assertion.
@@ -2387,6 +2391,17 @@ wplm_check( '' !== $sql && false === strpos( $sql, 'canary' ), 'VIP dump leaves 
 wplm_check( array( '.', '..' ) === scandir( $wplm_base . '/tmp' ), 'VIP deletes the temp dump' );
 wplm_check( 1 === substr_count( $err, 'Warning: READ ONLY session refused: refused' ), "VIP warns once when READ ONLY is refused: {$err}" );
 
+$left = $wplm_base . '/uploads/wplm/' . basename( $lines[0] );
+foreach ( array(
+	'vip-cleanup' => 0,
+	'vip-blocked' => 1,
+) as $mode => $code ) {
+	file_put_contents( $left, 'left over' );
+	exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . " {$mode} " . escapeshellarg( $wplm_base ) . ' 2>&1', $said, $rc );
+	clearstatcache();
+	wplm_check( $code === $rc && ! file_exists( $left ), "{$mode} deletes the export file: {$rc} " . implode( ' ', $said ) );
+}
+
 /**
  * Stub of WP_CLI.
  */
@@ -2423,6 +2438,36 @@ function wp_get_upload_dir() {
 		'basedir' => $GLOBALS['wplm_base'] . '/uploads',
 		'baseurl' => 'https://acme-site.test/wp-content/uploads',
 	);
+}
+
+/**
+ * Hash a text with the site salt.
+ *
+ * @param string $data Text.
+ *
+ * @return string
+ */
+function wp_hash( $data ) {
+	return hash_hmac( 'md5', $data, 'salt' );
+}
+
+/**
+ * Run wp vanish cleanup, or an export with a bad manifest, as on VIP.
+ *
+ * @param string $mode vip-cleanup or vip-blocked.
+ * @param string $base Folder for the uploads and temp files.
+ */
+function wplm_vip_leftover( $mode, $base ) {
+	define( 'VIP_GO_ENV', 'production' );
+	$GLOBALS['wplm_base'] = $base;
+	require __DIR__ . '/../includes/class-wp-lmaker-cli-command-base.php';
+	require __DIR__ . '/../includes/vanish/class-wp-lmaker-vanish-command.php';
+	$command = new WP_LMaker_Vanish_Command();
+	if ( 'vip-cleanup' === $mode ) {
+		$command->cleanup();
+	} else {
+		$command->export( array(), array( 'manifest-json' => '!' ) );
+	}
 }
 
 /**
