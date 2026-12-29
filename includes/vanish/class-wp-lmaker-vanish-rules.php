@@ -39,6 +39,15 @@ class WP_LMaker_Vanish_Rules {
 	}
 
 	/**
+	 * Get the postmeta keys every export keeps, whatever they hold: images need them.
+	 *
+	 * @return array
+	 */
+	public static function kept_postmeta() {
+		return array( '_wp_attached_file', '_wp_attachment_metadata' );
+	}
+
+	/**
 	 * Get the roles whose users are exported.
 	 *
 	 * @return array
