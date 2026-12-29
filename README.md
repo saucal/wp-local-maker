@@ -68,7 +68,7 @@ The manifest is a JSON file, described by [`vanish-manifest.schema.json`](vanish
 - `version`, `project`, `host` (`kinsta`, `pressable`, `saucal` or `vip`) and `tables` are required. `scan` and `notes` are optional.
 - A `tables` key is the table name without the table prefix and blog number: `example_log` covers `wp_example_log` and `wp_2_example_log`.
 - Modes: `full` (every row), `none` (structure only), `users` (rows whose `column` holds an exported user ID), `posts` (rows whose `column` holds an exported post ID of the same blog), `where` (rows that match the SQL predicate).
-- `drop_post_types` adds blocked post types. `drop_options` and `drop_meta_keys` take SQL `LIKE` patterns of option names and meta keys to leave out; `drop_meta_keys` has one list per meta table: `postmeta`, `usermeta`, `termmeta` and `sitemeta` (network meta).
+- `drop_post_types` adds blocked post types. `drop_options` and `drop_meta_keys` take SQL `LIKE` patterns of option names and meta keys to leave out; `drop_meta_keys` has one list per meta table: `postmeta`, `usermeta`, `termmeta` and `sitemeta` (network meta). The `postmeta` keys `_wp_attached_file` and `_wp_attachment_metadata` are always exported, whatever a pattern says, and scan and verify do not report the emails or IPs in them: without them a site shows no images.
 - `allow_emails` and `allow_email_domains` are addresses that the value scans accept.
 - `allow_ip_keys` names exact option rows (`options:<option_name>`), meta rows (`postmeta:`, `termmeta:` or `sitemeta:<meta_key>`), rows of a plugin table with a `meta_key` or `option_name` column (`<table key>:<meta_key or option_name>`) and plugin table columns (`<table key>.<column>`) where the value scans do not count IPs, such as 4-part version strings under keys like `required`. No patterns. Core tables, tables a general rule owns, `meta_value` and `option_value` columns, and tables with a `meta_key` or `option_name` column on any blog take no column form. Emails in them still count. `vanish-manifest.schema.json` checks the shape only; `wp vanish` rejects the core, rule-owned and key-value forms when it loads the manifest.
 - An unknown key or mode, a wrong version, a missing `column` or `where`, a key that matches no table, or a key a general rule owns stops the command with an error that names the key.
@@ -103,11 +103,15 @@ Pressable and other SSH hosts: copy the plugin to a folder on the host and run i
 
 When WordPress is loaded on these hosts, `wp vanish` exits with an error.
 
-VIP (`VIP_GO_ENV` is defined): the plugin is in the site repository and WordPress is loaded. `wp vanish` reads through `$wpdb` (from the primary on HyperDB) and asks for a READ ONLY session (a warning on STDERR when the database refuses it). The export dumps with the bundled mysqldump-php, writes `uploads/wplm/vanish-<32 hex characters>.zip` (one entry, `vanish.sql`), and prints the file URL as its only STDOUT line. It runs no shell command. Pass the manifest as base64:
+VIP (`VIP_GO_ENV` is defined): the plugin is in the site repository and WordPress is loaded. `wp vanish` reads through `$wpdb` (from the primary on HyperDB) and asks for a READ ONLY session (a warning on STDERR when the database refuses it). The export dumps with the bundled mysqldump-php, writes `uploads/wplm/vanish-<32 hex characters>.zip` (one secret name per site, made from its salts; one entry, `vanish.sql`), and prints the file URL as its only STDOUT line. It runs no shell command. Pass the manifest as base64:
 
     vip @<app>.<env> --yes -- wp vanish export --manifest-json=<base64>
 
-The file stays in `uploads/wplm` until you delete it. `--dbname` is not supported on VIP.
+The file is public to anyone with its URL. Delete it after the download, and also when a later step fails:
+
+    vip @<app>.<env> --yes -- wp vanish cleanup
+
+Each export also deletes the file an earlier one left. Run one export per site at a time. `--dbname` is not supported on VIP.
 
 # Support Level
 

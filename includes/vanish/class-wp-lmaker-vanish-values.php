@@ -400,7 +400,8 @@ class WP_LMaker_Vanish_Values {
 				$name = '' === $group ? '' : (string) $row[ $group ];
 				$skip = '' !== $label && false !== stripos( (string) $row[ $label ], 'version' );
 				$free = $by_row && in_array( $tkey . ':' . $row[ $label ], $this->allow_ip, true );
-				foreach ( $open as $col ) {
+				$kept = 'postmeta' === $tkey && in_array( $row[ $label ], WP_LMaker_Vanish_Rules::kept_postmeta(), true );
+				foreach ( $kept ? array() : $open as $col ) {
 					$value = (string) $row[ $col ];
 					$ip    = ! $free && in_array( $col, $ips, true );
 					$dot   = ! $skip && ! $free && in_array( $col, $dots, true ) ? self::ip_contexts( $value ) : array();

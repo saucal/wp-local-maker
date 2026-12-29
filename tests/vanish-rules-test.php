@@ -316,6 +316,10 @@ class WPLM_Test_Paged_Wpdb {
 if ( isset( $argv[1] ) && 'vip' === $argv[1] ) {
 	exit( wplm_vip_export( $argv[2] ) );
 }
+if ( isset( $argv[1] ) && in_array( $argv[1], array( 'vip-cleanup', 'vip-blocked' ), true ) ) {
+	wplm_vip_leftover( $argv[1], $argv[2] );
+	exit( 0 );
+}
 
 /**
  * Record one assertion.
@@ -801,7 +805,7 @@ $unlisted = $planner->unlisted;
 sort( $unlisted );
 wplm_check( array( 'stagging_wp_postmeta', 'wp_cfcbackup_users', 'wp_unlisted' ) === $unlisted, 'default-deny lists only the unnamed tables: ' . implode( ', ', $unlisted ) );
 wplm_check( false !== strpos( $plan['wp_options']['filter'], "`option_name` NOT LIKE '%secret%'" ) && false !== strpos( $plan['wp_options']['filter'], 'transient' ), 'drop_options filter' );
-wplm_check( "`meta_key` NOT LIKE '_billing%'" === $plan['wp_postmeta']['filter'], 'drop_meta_keys postmeta filter' );
+wplm_check( "((`meta_key` NOT LIKE '_billing%') OR `meta_key` IN ('_wp_attached_file','_wp_attachment_metadata'))" === $plan['wp_postmeta']['filter'], 'drop_meta_keys postmeta filter keeps the image keys: ' . $plan['wp_postmeta']['filter'] );
 wplm_check( "meta_key <> 'session_tokens' AND `meta_key` NOT LIKE 'acme_%'" === $plan['wp_usermeta']['filter'], 'drop_meta_keys usermeta filter' );
 wplm_check( "`meta_key` NOT LIKE 'acme_%'" === $plan['wp_termmeta']['filter'], 'drop_meta_keys termmeta filter' );
 wplm_check( in_array( 'acme_type', $planner->blocked, true ), 'drop_post_types joins the blocked types' );
@@ -2294,6 +2298,16 @@ $planner->plan();
 $drops = json_encode( WP_LMaker_Vanish_Scan::report( $planner, new WP_LMaker_Vanish_Values( $schema, new WP_LMaker_Vanish_Manifest() ), '1.0.0' )['drops'] );
 wplm_check( '{"postmeta":{},"usermeta":{},"termmeta":{},"sitemeta":{},"options":{}}' === $drops, 'scan without a manifest lists no drops: ' . $drops );
 
+$image_db                                   = $drop_db;
+$image_db['wp_postmeta']['rows'][]          = array_combine( array( 'meta_id', 'post_id', 'meta_key', 'meta_value' ), array( 5, 1, '_wp_attached_file', 'image.canary@gmail.test.jpg' ) );
+$image_db['wp_postmeta']['rows'][]          = array_combine( array( 'meta_id', 'post_id', 'meta_key', 'meta_value' ), array( 6, 1, '_wp_attachment_metadata', 'a:1:{s:6:"credit";s:22:"image.canary@gmail.test";}' ) );
+$image_manifest                             = new WP_LMaker_Vanish_Manifest();
+$image_manifest->drop_meta_keys['postmeta'] = array( '_wp%', 'billing%' );
+$report                                     = wplm_scan( $image_db, $image_manifest, wplm_sqlite( $image_db, array( 1 ) ) );
+wplm_check( '{"_wp%":{"rows":0,"hits":0},"billing%":{"rows":1,"hits":1}}' === json_encode( $report['drops']['postmeta'] ), 'a drop pattern never removes the image keys: ' . json_encode( $report['drops']['postmeta'] ) );
+$report = wplm_scan( $image_db, new WP_LMaker_Vanish_Manifest(), wplm_sqlite( $image_db, array( 1 ) ) );
+wplm_check( array( 'billing_email' => 1 ) === array_diff_key( $report['meta_keys']['postmeta'], array( '_elementor_data' => 1 ) ), 'an email in an image key is not reported, others are: ' . json_encode( $report['meta_keys']['postmeta'] ) );
+
 $deep_db                        = $scan_db;
 $deep_db['wp_postmeta']['rows'] = array_merge(
 	$deep_db['wp_postmeta']['rows'],
@@ -2377,6 +2391,17 @@ wplm_check( '' !== $sql && false === strpos( $sql, 'canary' ), 'VIP dump leaves 
 wplm_check( array( '.', '..' ) === scandir( $wplm_base . '/tmp' ), 'VIP deletes the temp dump' );
 wplm_check( 1 === substr_count( $err, 'Warning: READ ONLY session refused: refused' ), "VIP warns once when READ ONLY is refused: {$err}" );
 
+$left = $wplm_base . '/uploads/wplm/' . basename( $lines[0] );
+foreach ( array(
+	'vip-cleanup' => 0,
+	'vip-blocked' => 1,
+) as $mode => $code ) {
+	file_put_contents( $left, 'left over' );
+	exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . " {$mode} " . escapeshellarg( $wplm_base ) . ' 2>&1', $said, $rc );
+	clearstatcache();
+	wplm_check( $code === $rc && ! file_exists( $left ), "{$mode} deletes the export file: {$rc} " . implode( ' ', $said ) );
+}
+
 /**
  * Stub of WP_CLI.
  */
@@ -2413,6 +2438,36 @@ function wp_get_upload_dir() {
 		'basedir' => $GLOBALS['wplm_base'] . '/uploads',
 		'baseurl' => 'https://acme-site.test/wp-content/uploads',
 	);
+}
+
+/**
+ * Hash a text with the site salt.
+ *
+ * @param string $data Text.
+ *
+ * @return string
+ */
+function wp_hash( $data ) {
+	return hash_hmac( 'md5', $data, 'salt' );
+}
+
+/**
+ * Run wp vanish cleanup, or an export with a bad manifest, as on VIP.
+ *
+ * @param string $mode vip-cleanup or vip-blocked.
+ * @param string $base Folder for the uploads and temp files.
+ */
+function wplm_vip_leftover( $mode, $base ) {
+	define( 'VIP_GO_ENV', 'production' );
+	$GLOBALS['wplm_base'] = $base;
+	require __DIR__ . '/../includes/class-wp-lmaker-cli-command-base.php';
+	require __DIR__ . '/../includes/vanish/class-wp-lmaker-vanish-command.php';
+	$command = new WP_LMaker_Vanish_Command();
+	if ( 'vip-cleanup' === $mode ) {
+		$command->cleanup();
+	} else {
+		$command->export( array(), array( 'manifest-json' => '!' ) );
+	}
 }
 
 /**
